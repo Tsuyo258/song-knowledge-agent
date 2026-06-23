@@ -197,7 +197,7 @@ Perception（感知） → Planning（规划） → Tool Use（工具调用）
 
 ## License
 
-Private. All rights reserved.
+MIT License — 可自由使用、修改、分发。详见 [LICENSE](LICENSE) 文件。
 
 ## 联系方式
 
