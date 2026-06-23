@@ -2,11 +2,11 @@
 
 二次元 MAD/PV 随舞剪辑 — 曲目识别知识库 Agent。
 
-## 产品定位
+## 项目定位
 
-帮助二次元 MAD/PV 剪辑运营者自动完成「曲目识别 → 知识维护 → 曲库扩充」的全链路工作，将原本依赖人工经验的曲名核对，沉淀为一个会自我学习、随订单量增长而越来越准的知识库系统。
+本项目旨在帮助二次元漫展随舞剪辑运营者自动完成「曲目识别 → 知识维护 → 曲库扩充」的全链路工作，以减轻随舞剪辑工作量。
+本工具完全开源免费，如果您是付费购买使用本工具的，请窒息。
 
-**核心价值**：这不是一个调用大模型做分类的工具，而是一个具备记忆、能在真实订单流中持续自我学习的知识库 Agent——其价值不在于某一次匹配有多准，而在于系统表现随使用时间单调变好。
 
 ## 项目结构
 
@@ -15,15 +15,14 @@ songs_data/
   main.py                  # CLI 主入口（v1 + v2 菜单）
   config.py                # 全局配置（环境变量 + 阈值 + 路径）
   requirements.txt         # Python 依赖
-  README.md                # 本文件
 
   src/
-    agent/                 # Agent 层（7 阶段闭环）
-      base_agent.py        #   抽象基类（模板方法模式）
+    agent/                 # Agent 层
+      base_agent.py        #   抽象基类
       song_matching_agent.py   #   曲名匹配 Agent
       onboarding_agent.py      #   新曲发现 Agent
 
-    tools/                 # Tool 层（5 个标准化工具）
+    tools/                 # Tool 层
       base_tool.py         #   抽象基类 + ToolResult + 审计包装
       alias_search_tool.py     #   别名检索
       song_search_tool.py      #   曲目检索（精确 → 模糊）
@@ -40,7 +39,7 @@ songs_data/
 
     storage/               # 存储层
       database.py          #   SQLite 连接单例（WAL 模式）
-      schema.py            #   DDL 定义（6 张表）
+      schema.py            #   DDL 定义
       migration.py         #   Excel → SQLite 数据迁移
       audit_logger.py      #   审计日志静态写入器
 
@@ -197,7 +196,7 @@ Perception（感知） → Planning（规划） → Tool Use（工具调用）
 
 ## License
 
-MIT License — 可自由使用、修改、分发。详见 [LICENSE](LICENSE) 文件。
+Private. All rights reserved.
 
 ## 联系方式
 
