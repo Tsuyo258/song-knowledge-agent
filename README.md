@@ -1,194 +1,128 @@
-# Song Knowledge Agent v2.0
+# 随舞曲库识别 Agent
 
-二次元 MAD/PV 随舞剪辑 — 曲目识别知识库 Agent。
+> 让 LLM Agent 自动维护二次元随舞 / MAD 曲库的识别系统：把非标准订单曲名自动匹配到标准曲库、回填 BV号/时间段，并通过「别名飞轮」让系统越用越准。
 
-## 项目定位
+本仓库自包含两部分：**识别引擎**（`src/` + `config.py` + `main.py`，即原 Song Knowledge Agent v2.0）与
+**Agent 工具链**（`scripts/` + `SKILL.md`，面向 Claude Code / DSH 等 agent），补齐人机协同、写回归档、指标观测等闭环能力。
 
-本项目旨在帮助二次元漫展随舞剪辑运营者自动完成「曲目识别 → 知识维护 → 曲库扩充」的全链路工作，以减轻随舞剪辑工作量。
-本工具完全开源免费，您可以免费将它用于个人漫展随舞剪辑或商业化接单。如果您是付费获取本工具的，请窒息。
+## 它能做什么
 
+- **订单 → 对照表**：读订单 xlsx（`曲名 / BV号 / 时间段` 三列，列名识别 + 位置回落），生成「原名 / 清洗后」对照表。
+- **本地确定性识别**：别名表 → 精确匹配 → 大小写不敏感，命中即定，零 API 调用。
+- **Agent 联网查证**：未命中项由 agent 拿本地相似度候选，必要时联网，交用户确认。
+- **写回归档**：把「原始 + 清洗后」双形态别名写入 SQLite，下一批自动命中（别名飞轮）。
+- **指标回路**：`stats` / `backtest` / `benchmark` 三件套，量化识别效果与飞轮趋势。
 
-## 项目结构
+## 核心设计
+
+| 概念 | 说明 |
+|---|---|
+| 三层识别 | ① 本地确定性（工具）→ ② Agent 判断（模型 + 联网）→ ③ 项目 API 兜底（默认关闭，成本可控） |
+| 别名飞轮 | 每次人工确认自动沉淀别名，同类输入下次自动命中——把一次性劳动变成复利资产 |
+| 诚实溯源 | BV号/时间段只来自曲库、订单或用户确认（`bv_source`: library / user / web-confirmed），宁留空不编造 |
+| 同名多版本消歧 | 同一曲名多个 BV 版本时，用订单 BV 定位；没给/给错 → 标歧义交人工，不静默选版 |
+| 纯 CLI + JSON | 15 个工具 stdout 纯 JSON，任何有 shell 的 agent 可直接调用；52 项隔离自测，全程不触网 |
+
+## 目录结构
 
 ```
-songs_data/
-  main.py                  # CLI 主入口（v1 + v2 菜单）
-  config.py                # 全局配置（环境变量 + 阈值 + 路径）
-  requirements.txt         # Python 依赖
-
-  src/
-    agent/                 # Agent 层
-      base_agent.py        #   抽象基类
-      song_matching_agent.py   #   曲名匹配 Agent
-      onboarding_agent.py      #   新曲发现 Agent
-
-    tools/                 # Tool 层
-      base_tool.py         #   抽象基类 + ToolResult + 审计包装
-      alias_search_tool.py     #   别名检索
-      song_search_tool.py      #   曲目检索（精确 → 模糊）
-      memory_query_tool.py     #   历史审核上下文查询
-      knowledge_write_tool.py  #   知识库写入（需人工批准）
-      human_review_tool.py     #   人工审核提交
-
-    memory/                # Memory 层（3 类结构化记忆）
-      base_memory.py       #   抽象基类
-      alias_memory.py      #   别名记忆（别名 → 标准曲名映射）
-      song_knowledge_memory.py  #   曲目知识记忆（曲目元数据 CRUD）
-      review_memory.py     #   审核记忆（人工决策历史）
-      memory_manager.py    #   Facade 统一入口
-
-    storage/               # 存储层
-      database.py          #   SQLite 连接单例（WAL 模式）
-      schema.py            #   DDL 定义
-      migration.py         #   Excel → SQLite 数据迁移
-      audit_logger.py      #   审计日志静态写入器
-
-    ai/                    # AI 层
-      client.py            #   Deepseek API 客户端
-      prompts.py           #   Prompt 模板集中管理
-      response_parser.py   #   JSON 解析 + 校验 + regex 兜底
-
-    review/                # Human-in-the-Loop
-      cli_reviewer.py      #   CLI 交互式审核界面
-
-    eval/                  # 评测体系
-      metrics.py           #   5 维度指标计算
-      tracker.py           #   指标持久化与会话追踪
-
-    # 保留模块（v1 兼容）
-    cleaner.py             #   曲名清洗
-    matcher.py             #   v1 匹配入口（保留）
-    builder.py             #   数据库构建 + SQLite 双写
-    merger.py              #   数据去重合并
-    versioning.py          #   master 文件备份
-    logger.py              #   新增记录日志
-
-  data/
-    db/                    # 数据库文件（运行时生成，不入库）
-    raw/                   # 原始订单输入
-    match_output/          # 匹配结果输出
+song-knowledge-agent/
+├── SKILL.md                  # 入口：完整工作流 + 铁律 + 工具映射（agent 读它即可干活）
+├── README.md                 # 本文件（概览）
+├── README.engine.md          # 引擎原始 README（v2.0 定位与 src 分层说明）
+├── CHANGELOG.md              # 变更日志（历史改动、验证结果、遗留问题）
+├── config.py                 # 全局配置（环境变量 + 阈值 + 路径）
+├── main.py                   # 引擎 CLI 入口（v1+v2 菜单；agent 不要运行，见铁律 2）
+├── requirements.txt          # Python 依赖
+├── src/                      # 识别引擎（agent / tools / memory / storage / eval / clip）
+├── data/                     # 运行时数据（db / match_output / raw）
+├── scripts/                  # 15 个纯 CLI 工具（纯 JSON 输出，agent 入口）
+│   ├── _common.py            # 公共支撑：定位项目、JSON 协议、清洗、相似度、订单读取
+│   ├── doctor.py             # 环境/曲库/能力自检
+│   ├── migrate.py            # 首次建库（Excel → SQLite）
+│   ├── build_db.py           # 从 data/raw 构建 master.xlsx + 双写 SQLite
+│   ├── table.py              # 入口：对照表 + 本地匹配 + 待联网清单
+│   ├── queue.py              # 跨会话聚合 / 单条查询
+│   ├── archive.py            # 写回归档（别名自动派生 + 留痕）
+│   ├── onboard_apply.py      # 用户口述元数据直接入库
+│   ├── review_apply.py       # 处理 pending 决策
+│   ├── match.py              # 项目原生格式产物 + 写 match_sessions
+│   ├── stats.py              # 曲库/别名/审核统计 + 数据质量口径
+│   ├── backtest.py           # 历史自动命中率曲线（飞轮趋势）
+│   ├── benchmark.py          # 真实数据基准（recall / BV / 时间一致性）
+│   └── selftest.py           # 52 项断言，隔离副本、全程不触网
+└── references/
+    ├── data-contract.md      # 输入/输出/清洗/写回契约
+    └── troubleshooting.md    # 症状 → 处置
 ```
 
 ## 快速开始
 
-### 环境要求
+### 前置
 
-- Python 3.13+
-- Deepseek API Key
+- Python 3.9+（开发用 3.13），Windows 上务必用 **`py -3`**（PATH 上的 `python` 是存根，会静默 exit 1）。
+- 依赖见 `requirements.txt`；本地确定性流程只需 `pandas` + `openpyxl`。
 
-### 安装
+### 路径定位（脚本如何找到项目根目录）
 
-```bash
-git clone <repo-url>
-cd songs_data
-pip install -r requirements.txt
+脚本运行时按以下顺序定位项目根目录（以 `config.py` + `src/agent/base_agent.py` 为特征）：
+
+1. 环境变量 `SONG_AGENT_HOME`（显式覆盖，换机器/换布局时用）；
+2. 从 `scripts/` 自身逐级向上、以及当前工作目录逐级向上（默认：脚本在本仓库内，向上即到仓库根）。
+
+**换位置/换机器无需改任何路径**；只有脚本被移到仓库外等特殊布局，才用 `SONG_AGENT_HOME` 显式指定。
+
+### 三步跑通
+
+```powershell
+# 1) 自检（确认环境、曲库、能力面）
+py -3 scripts/doctor.py
+
+# 2) 端到端自测（52 项断言，隔离副本、全程不触网）
+py -3 scripts/selftest.py
+
+# 3) 跑一份订单（对照表 + 本地匹配）
+py -3 scripts/table.py --file "data/raw/9.29.xlsx"
 ```
 
-### 配置
-
-创建 `.env` 文件（参考下方配置表），填入 API Key：
-
-```bash
-DEEPSEEK_API_KEY=your_api_key_here
-```
-
-### 首次使用
-
-```bash
-python main.py
-```
-
-1. **迁移数据**（菜单 6）：将现有 Excel 数据导入 SQLite
-2. **执行智能匹配**（菜单 3）：使用 SongMatchingAgent 处理订单
-3. **审核待定**（菜单 4）：人工确认低置信度匹配
-4. **导入新歌**（菜单 5）：将未知曲目录入知识库
-
-## 菜单说明
-
-| 选项 | 功能 | 说明 |
-|------|------|------|
-| 1 | 构建数据库 | 从 raw/ 加载原始文件，合并至 master.xlsx + SQLite |
-| 2 | 执行匹配 (v1) | v1 兼容模式：本地匹配 + AI 兜底 |
-| 3 | 执行智能匹配 (v2) | SongMatchingAgent：7 阶段闭环 + 置信度分流 |
-| 4 | 审核待定匹配 | Human-in-the-Loop：CLI 交互式 [A/E/R/S/Q] 审核 |
-| 5 | 导入新歌 | OnboardingAgent：新曲发现 → 特征推断 → 人工审批 → 入库 |
-| 6 | 迁移数据 | Excel → SQLite 一次性迁移 |
-| 7 | 查看统计 | Memory 统计 + 审核统计 + 别名增长趋势 |
-
-## Agent 架构
+### 标准工作流
 
 ```
-Perception（感知） → Planning（规划） → Tool Use（工具调用）
-      → Reasoning（推理） → Decision（决策）
-      → Memory Update（记忆更新） → Action（执行）
+table.py（对照表 + 本地匹配）
+   └─ 未命中项 → queue.py（聚合/单条查询，给候选 + 建议查询词）
+        └─ agent 联网查证 → 交用户确认
+             └─ archive.py（写回：别名自动派生 + 留痕）
+                  └─ match.py / table.py 重跑验证自动命中率上升
+                        └─ stats.py / backtest.py 观测飞轮趋势
 ```
 
-### 置信度分流
+## 效果数据（真实数据基准）
 
-| 置信度 | 决策 | 动作 |
-|--------|------|------|
-| ≥ 0.85 | auto_accept | 自动通过，别名自动学习 |
-| 0.60 ~ 0.85 | send_to_review | 转 CLI 人工审核 |
-| < 0.60 | unknown | 触发 New Song Onboarding Agent |
+`benchmark.py` 回放第 1 层对照人工产物（5 份订单、387 首曲库）：
 
-### Agent Flywheel（增长飞轮）
+| 指标 | 值 |
+|---|---|
+| 本地确定性命中率（recall） | **74.4%** |
+| BV号回填一致性 | **99.6%** |
+| 时间段回填一致性 | **94.0%** |
+| 别名飞轮（二次匹配自动命中率） | **60% → 100%** |
+| 隔离自测 | **52 项断言全通过** |
 
-```
-订单 → Agent 识别 → 人工确认 → Memory 更新
-       ↑                                  ↓
-       └── 识别率提高 ← 别名/知识库增长 ←─┘
-```
+## 文档
 
-每次人工确认都被结构化转化为 Memory 条目，下一次同类输入直接本地命中，跳过 API 调用。订单越多，单均成本越低。
+- **`SKILL.md`** —— 入口，任何 agent 读它即可干活（工作流 / 铁律 / 工具映射 / 分层读取指引）。
+- **`references/data-contract.md`** —— 数据契约（列名口径、清洗规则、写回字段）。
+- **`references/troubleshooting.md`** —— 排错。
+- **`CHANGELOG.md`** —— 变更历史与遗留问题。
 
-## 数据库 Schema
+## 铁律（务必遵守）
 
-| 表 | 用途 | 对应 Memory |
-|----|------|------------|
-| `songs` | 曲目知识库（标准名、BV号、BPM、风格等） | Song Knowledge Memory |
-| `aliases` | 别名映射（别名 → 标准曲名） | Alias Memory |
-| `reviews` | 人工审核记录（原始输入、AI建议、人工决策） | Review Memory |
-| `audit_log` | 审计日志（Tool 调用、Agent 阶段、耗时） | — |
-| `match_sessions` | 匹配会话（输入文件、统计、时间） | — |
-| `eval_metrics` | 评测指标（5 维度，按会话） | — |
+1. 用对解释器：Windows → `py -3`；macOS/Linux → `python3`。
+2. **不要运行 `python main.py`**（交互式菜单会阻塞，且强制要求 API Key）。
+3. 只信工具返回的 JSON（stdout 是纯 JSON）。
+4. **不碰引擎源码**：`src/` 与 `config.py` 只读，不改源码、不改库结构。
+5. **绝不编造 BV号 / 时间段**：只能来自曲库、订单、用户确认，或联网搜到且已向用户复述确认。
 
-## 配置项
+## License
 
-所有配置通过 `.env` 文件管理：
-
-| 变量 | 默认值 | 说明 |
-|------|--------|------|
-| `DEEPSEEK_API_KEY` | — | **必填** |
-| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | API 地址 |
-| `DEEPSEEK_MODEL` | `deepseek-chat` | 模型名称 |
-| `CONFIDENCE_AUTO` | `0.85` | 自动通过阈值 |
-| `CONFIDENCE_REVIEW` | `0.60` | 人工审核阈值 |
-| `AI_MAX_CANDIDATES` | `50` | 候选列表截断数 |
-| `AI_TEMPERATURE` | `0.2` | LLM 温度参数 |
-| `AUDIT_RETENTION_DAYS` | `30` | 审计日志保留天数 |
-
-## 评测体系
-
-| 维度 | 核心指标 | 目标值 |
-|------|----------|--------|
-| **Accuracy** 准确性 | Top1 匹配准确率 | ≥ 90% |
-| **Automation** 自动化 | 自动通过率 | 6 个月内 ≥ 70% |
-| **Learning** 学习能力 | Memory Growth（记忆条目增长） | 持续正增长 |
-| **Efficiency** 效率 | 单笔订单处理时间 | 从 8 分钟 → 2 分钟 |
-| **Business** 业务价值 | 人工耗时下降比例 | ≥ 70% |
-
-## 技术栈
-
-| 层级 | 选型 |
-|------|------|
-| 语言 | Python 3.13 |
-| AI | Deepseek API (OpenAI SDK) |
-| 数据库 | SQLite (WAL mode) |
-| 数据处理 | pandas / openpyxl |
-| 配置 | python-dotenv |
-| 剪辑引擎 | FFmpeg（独立子系统，Agent 不接触） |
-
-
-## 联系方式
-
-凪夜 — 1506873209@qq.com
+本项目遵循根目录 `LICENSE` 的许可条款。

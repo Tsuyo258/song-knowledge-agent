@@ -313,13 +313,47 @@ def view_stats():
     print()
 
 
+def auto_clip_after_match():
+    """v2 自动剪辑：匹配结果 → 自动剪辑（菜单 8）"""
+    print("\n=== 自动剪辑（匹配 → 剪辑）===")
+
+    from src.clip.clip_bridge import run_auto_clip
+
+    # 选择模式
+    print("请选择剪辑模式:")
+    print("  1 - 视频 (MP4, 带片头)")
+    print("  2 - 音频 (MP3, 带片头)")
+    mode_choice = input("请选择 (1/2): ").strip()
+    mode = "video" if mode_choice == "1" else "audio"
+
+    quality = "quality"
+    if mode == "video":
+        print("\n质量选择:")
+        print("  1 - 高质量 (1080p, 文件大)")
+        print("  2 - 快速 (480p, 文件小)")
+        qc = input("请选择 (1/2): ").strip()
+        quality = "quality" if qc == "1" else "fast"
+
+    # 是否先下载
+    dl = input("\n是否先下载缺失的视频/音频？(y/n): ").strip().lower()
+    download_first = (dl == 'y')
+
+    run_auto_clip(mode=mode, quality=quality, download_first=download_first)
+
+
+def full_pipeline():
+    """v2 完整流水线：匹配 + 下载 + 剪辑（菜单 9）"""
+    from src.clip.clip_bridge import run_full_pipeline
+    run_full_pipeline()
+
+
 def main_menu():
     if not Config.validate():
         sys.exit(1)
 
     while True:
         print("\n" + "=" * 40)
-        print(" 随舞数据处理工具 v2.0 ")
+        print(" 随舞数据处理工具 v2.1 ")
         print("=" * 40)
         print("v1 功能:")
         print("  1. 构建数据库")
@@ -330,6 +364,9 @@ def main_menu():
         print("  5. 导入新歌 (Onboarding)")
         print("  6. 迁移数据 (Excel -> SQLite)")
         print("  7. 查看统计 (Metrics)")
+        print("v2.1 剪辑集成:")
+        print("  8. 自动剪辑 (Match → Clip)")
+        print("  9. 一键流水线 (Match → Download → Clip)")
         print("  0. 退出")
         print("-" * 40)
 
@@ -349,6 +386,10 @@ def main_menu():
             migrate_data()
         elif choice == "7":
             view_stats()
+        elif choice == "8":
+            auto_clip_after_match()
+        elif choice == "9":
+            full_pipeline()
         elif choice == "0":
             print("退出")
             break
