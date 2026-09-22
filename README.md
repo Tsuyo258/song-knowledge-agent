@@ -2,8 +2,9 @@
 
 > 让 LLM Agent 自动维护二次元随舞 / MAD 曲库的识别系统：把非标准订单曲名自动匹配到标准曲库、回填 BV号/时间段，并通过「别名飞轮」让系统越用越准。
 
-本仓库自包含两部分：**识别引擎**（`src/` + `config.py` + `main.py`，即原 Song Knowledge Agent v2.0）与
+本仓库自包含两部分：**识别引擎**（`src/` + `config.py` + `main.py`）与
 **Agent 工具链**（`scripts/` + `SKILL.md`，面向 Claude Code / DSH 等 agent），补齐人机协同、写回归档、指标观测等闭环能力。
+本工具完全开源免费，如果你是通过付费渠道获得到此工具的，请窒息。
 
 ## 它能做什么
 
